@@ -8,42 +8,62 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Scanner;
 
+/**
+ * Simple console-based view used by MainController.
+ * Responsible only for input/output, without any business logic.
+ */
 public class ConsoleView {
 
     private final Scanner scanner = new Scanner(System.in);
 
+    /**
+     * Prints a single line to the console.
+     */
     public void printLine(String message) {
         System.out.println(message);
     }
 
-    // Меню для гостя (не залогинен)
+    /**
+     * Shows main menu for guest (not logged-in) users.
+     */
     public void showGuestMenu() {
         System.out.println();
-        System.out.println("=== Главное меню (гость) ===");
-        System.out.println("1. Регистрация");
-        System.out.println("2. Вход");
-        System.out.println("3. Просмотр всех объявлений");
-        System.out.println("4. Поиск объявлений");
-        System.out.println("0. Выход");
+        System.out.println("=== Main menu (guest) ===");
+        System.out.println("1. Register");
+        System.out.println("2. Login");
+        System.out.println("3. View all ads");
+        System.out.println("4. Search ads");
+        System.out.println("0. Exit");
     }
 
-    // Меню для залогиненного пользователя
+    /**
+     * Shows main menu for logged-in users.
+     */
     public void showUserMenu(User currentUser) {
         System.out.println();
-        System.out.println("=== Главное меню (пользователь: " + currentUser.getEmail() + ") ===");
-        System.out.println("1. Создать объявление");
-        System.out.println("2. Мои объявления");
-        System.out.println("3. Просмотр всех объявлений");
-        System.out.println("4. Поиск объявлений");
-        System.out.println("5. Выйти из аккаунта");
-        System.out.println("0. Выход из приложения");
+        System.out.println("=== Main menu (user: " + currentUser.email() + ") ===");
+        System.out.println("1. Create ad");
+        System.out.println("2. My ads");
+        System.out.println("3. View all ads");
+        System.out.println("4. Search ads");
+        System.out.println("5. Edit my ad");
+        System.out.println("6. Delete my ad");
+        System.out.println("7. Edit my profile");
+        System.out.println("8. Logout");
+        System.out.println("0. Exit application");
     }
 
+    /**
+     * Reads a trimmed line from stdin after printing the given prompt.
+     */
     public String readLine(String prompt) {
         System.out.print(prompt);
         return scanner.nextLine().trim();
     }
 
+    /**
+     * Reads an integer from stdin with basic validation loop.
+     */
     public int readInt(String prompt) {
         while (true) {
             System.out.print(prompt);
@@ -51,25 +71,33 @@ public class ConsoleView {
             try {
                 return Integer.parseInt(line.trim());
             } catch (NumberFormatException e) {
-                System.out.println("Введите, пожалуйста, число.");
+                System.out.println("Please enter a number.");
             }
         }
     }
 
+    /**
+     * Reads a BigDecimal from stdin with validation.
+     */
     public BigDecimal readBigDecimal(String prompt) {
         while (true) {
             System.out.print(prompt);
             String line = scanner.nextLine();
             try {
-                return new BigDecimal(line.trim());
+                // Allow both "." and "," as decimal separators
+                String normalized = line.trim().replace(',', '.');
+                return new BigDecimal(normalized);
             } catch (NumberFormatException e) {
-                System.out.println("Введите корректное число (например, 100 или 99.99).");
+                System.out.println("Please enter a valid number (e.g. 100 or 99.99).");
             }
         }
     }
 
+    /**
+     * Lets the user choose a category from the Category enum.
+     */
     public Category chooseCategory() {
-        System.out.println("Выберите категорию:");
+        System.out.println("Choose a category:");
 
         Category[] categories = Category.values();
         for (int i = 0; i < categories.length; i++) {
@@ -77,34 +105,37 @@ public class ConsoleView {
         }
 
         while (true) {
-            int choice = readInt("Номер категории: ");
+            int choice = readInt("Category number: ");
             if (choice >= 1 && choice <= categories.length) {
                 return categories[choice - 1];
             } else {
-                System.out.println("Неверный номер категории, попробуйте ещё раз.");
+                System.out.println("Invalid category number, please try again.");
             }
         }
     }
 
+    /**
+     * Pretty-prints a list of ads to the console.
+     */
     public void printAds(List<Ad> ads) {
         System.out.println();
-        System.out.println("=== Объявления ===");
+        System.out.println("=== Ads ===");
 
         if (ads == null || ads.isEmpty()) {
-            System.out.println("Нет объявлений для отображения.");
+            System.out.println("No ads to display.");
             return;
         }
 
         for (Ad ad : ads) {
-            System.out.println("ID: " + ad.getId());
-            System.out.println("Заголовок: " + ad.getTitle());
-            System.out.println("Описание: " + ad.getDescription());
-            System.out.println("Цена: " + ad.getPrice());
-            System.out.println("Категория: " + ad.getCategory());
-            System.out.println("Статус: " + ad.getStatus());
-            System.out.println("Владелец: " +
-                    (ad.getOwner() != null ? ad.getOwner().getEmail() : "неизвестно"));
-            System.out.println("Создано: " + ad.getCreatedAt());
+            System.out.println("ID: " + ad.id());
+            System.out.println("Title: " + ad.title());
+            System.out.println("Description: " + ad.description());
+            System.out.println("Price: " + ad.price());
+            System.out.println("Category: " + ad.category());
+            System.out.println("Status: " + ad.status());
+            System.out.println("Owner: " +
+                    (ad.owner() != null ? ad.owner().email() : "unknown"));
+            System.out.println("Created at: " + ad.createdAt());
             System.out.println("------------------------------");
         }
     }

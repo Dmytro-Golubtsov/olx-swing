@@ -1,25 +1,29 @@
 package com.golubtsov.olx.repository;
 
 import com.golubtsov.olx.model.Ad;
-import com.golubtsov.olx.model.AdStatus;
-import com.golubtsov.olx.model.User;
 
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Repository abstraction for advertisements.
+ */
 public interface AdRepository {
 
+    /**
+     * Saves the given ad.
+     * If ad.id() is null, a new id should be assigned.
+     * If ad.id() is not null, the existing ad should be updated.
+     */
     Ad save(Ad ad);
 
+    /**
+     * Finds an ad by id.
+     */
     Optional<Ad> findById(Long id);
 
+    /**
+     * Returns all ads.
+     */
     List<Ad> findAll();
-
-    List<Ad> findByOwner(User owner);
-
-    List<Ad> findByStatus(AdStatus status);
-
-    List<Ad> searchByText(String text);
-
-    void deleteById(Long id);
 }

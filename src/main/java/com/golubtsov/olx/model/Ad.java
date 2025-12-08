@@ -4,39 +4,36 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
-public class Ad {
+/**
+ * Domain model representing an advertisement in the OLX-like application.
+ * <p>
+ * An {@code Ad} is owned by a {@link User} and has:
+ *  - title and description
+ *  - price and category
+ *  - status (e.g. ACTIVE, ARCHIVED, DELETED)
+ *  - creation timestamp
+ *  - numeric identifier assigned by the repository
+ *
+ * Implemented as an immutable record.
+ */
+public record Ad(
+        Long id,
+        String title,
+        String description,
+        BigDecimal price,
+        Category category,
+        AdStatus status,
+        User owner,
+        LocalDateTime createdAt
+) {
 
-    private Long id;
-    private String title;
-    private String description;
-    private BigDecimal price;
-    private Category category;
-    private AdStatus status;
-    private User owner;
-    private LocalDateTime createdAt;
-
-    public Ad() {
-    }
-
-    public Ad(Long id,
-              String title,
-              String description,
-              BigDecimal price,
-              Category category,
-              AdStatus status,
-              User owner,
-              LocalDateTime createdAt) {
-
-        this.id = id;
-        this.title = title;
-        this.description = description;
-        this.price = price;
-        this.category = category;
-        this.status = status;
-        this.owner = owner;
-        this.createdAt = createdAt;
-    }
-
+    /**
+     * Convenience constructor used when creating a new ad in code,
+     * before it is saved by the repository.
+     * <p>
+     * The id and createdAt fields are expected to be set later
+     * (e.g. in the service layer).
+     */
     public Ad(String title,
               String description,
               BigDecimal price,
@@ -47,70 +44,12 @@ public class Ad {
                 AdStatus.ACTIVE, owner, null);
     }
 
-    public Long getId() {
-        return id;
-    }
+    // ---------- equals / hashCode / toString ----------
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public void setTitle(String title) {
-        this.title = title;
-    }
-
-    public String getDescription() {
-        return description;
-    }
-
-    public void setDescription(String description) {
-        this.description = description;
-    }
-
-    public BigDecimal getPrice() {
-        return price;
-    }
-
-    public void setPrice(BigDecimal price) {
-        this.price = price;
-    }
-
-    public Category getCategory() {
-        return category;
-    }
-
-    public void setCategory(Category category) {
-        this.category = category;
-    }
-
-    public AdStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(AdStatus status) {
-        this.status = status;
-    }
-
-    public User getOwner() {
-        return owner;
-    }
-
-    public void setOwner(User owner) {
-        this.owner = owner;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(LocalDateTime createdAt) {
-        this.createdAt = createdAt;
-    }
-
+    /**
+     * Equality is based solely on {@code id}, assuming that ids are unique.
+     * If {@code id} is null, two ads are never considered equal.
+     */
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -120,6 +59,7 @@ public class Ad {
 
     @Override
     public int hashCode() {
+        // Keep consistent with equals: use id-based hash or 0 if id is null.
         return id != null ? Objects.hash(id) : 0;
     }
 
@@ -131,7 +71,7 @@ public class Ad {
                 ", price=" + price +
                 ", category=" + category +
                 ", status=" + status +
-                ", owner=" + (owner != null ? owner.getEmail() : null) +
+                ", owner=" + (owner != null ? owner.email() : null) +
                 ", createdAt=" + createdAt +
                 '}';
     }

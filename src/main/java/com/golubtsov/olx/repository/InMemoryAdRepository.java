@@ -1,74 +1,64 @@
 package com.golubtsov.olx.repository;
 
 import com.golubtsov.olx.model.Ad;
-import com.golubtsov.olx.model.AdStatus;
-import com.golubtsov.olx.model.User;
 
-import java.util.*;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
+
+/**
+ * Simple in-memory implementation of {@link AdRepository}.
+ */
 
 public class InMemoryAdRepository implements AdRepository {
 
-    private final Map<Long, Ad> storage = new HashMap<>();
+    private final ConcurrentMap<Long, Ad> storage = new ConcurrentHashMap<>();
     private final AtomicLong idSequence = new AtomicLong(0L);
 
     @Override
-    public synchronized Ad save(Ad ad) {
-        if (ad.getId() == null) {
-            long newId = idSequence.incrementAndGet();
-            ad.setId(newId);
+    public Ad save(Ad ad) {
+        if (ad == null) {
+            throw new IllegalArgumentException("ad must not be null");
         }
-        storage.put(ad.getId(), ad);
-        return ad;
+
+        Long id = ad.id();
+        if (id == null) {
+            id = idSequence.incrementAndGet();
+        }
+
+        // Preserve createdAt if already set, otherwise assign now
+        LocalDateTime createdAt = ad.createdAt() != null ? ad.createdAt() : LocalDateTime.now();
+
+        // Create a new instance with assigned id and createdAt
+        Ad toStore = new Ad(
+                id,
+                ad.title(),
+                ad.description(),
+                ad.price(),
+                ad.category(),
+                ad.status(),
+                ad.owner(),
+                createdAt
+        );
+
+        storage.put(id, toStore);
+        return toStore;
     }
 
     @Override
     public Optional<Ad> findById(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
         return Optional.ofNullable(storage.get(id));
     }
 
     @Override
     public List<Ad> findAll() {
         return new ArrayList<>(storage.values());
-    }
-
-    @Override
-    public List<Ad> findByOwner(User owner) {
-        if (owner == null) {
-            return List.of();
-        }
-        return storage.values().stream()
-                .filter(ad -> ad.getOwner() != null
-                        && Objects.equals(ad.getOwner().getId(), owner.getId()))
-                .collect(Collectors.toList());
-    }
-
-    @Override
-    public List<Ad> findByStatus(AdStatus status) {
-        if (status == null) {
-            return List.of();
-        }
-        return storage.values().stream()
-                .filter(ad -> status.equals(ad.getStatus()))
-                .collect(Collectors.toList());
-    }
-
-    @Override
-    public List<Ad> searchByText(String text) {
-        if (text == null || text.isBlank()) {
-            return findAll();
-        }
-        String lower = text.toLowerCase();
-        return storage.values().stream()
-                .filter(ad ->
-                        (ad.getTitle() != null && ad.getTitle().toLowerCase().contains(lower)) ||
-                                (ad.getDescription() != null && ad.getDescription().toLowerCase().contains(lower)))
-                .collect(Collectors.toList());
-    }
-
-    @Override
-    public void deleteById(Long id) {
-        storage.remove(id);
     }
 }
