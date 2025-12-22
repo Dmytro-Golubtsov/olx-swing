@@ -1,6 +1,7 @@
 package com.golubtsov.olx.repository;
 
 import com.golubtsov.olx.model.Ad;
+import com.golubtsov.olx.model.User;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -60,5 +61,25 @@ public class InMemoryAdRepository implements AdRepository {
     @Override
     public List<Ad> findAll() {
         return new ArrayList<>(storage.values());
+    }
+
+    @Override
+    public void deleteById(Long id) {
+
+    }
+
+    @Override
+    public List<Ad> findByOwner(User owner) {
+        return List.of();
+    }
+
+    @Override
+    public List<Ad> findActive() {
+        return List.of();
+    }
+
+    @Override
+    public List<Ad> searchActiveByText(String text) {
+        return List.of();
     }
 }

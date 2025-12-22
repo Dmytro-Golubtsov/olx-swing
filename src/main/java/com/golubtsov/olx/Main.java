@@ -2,8 +2,8 @@ package com.golubtsov.olx;
 
 import com.golubtsov.olx.controller.MainController;
 import com.golubtsov.olx.repository.AdRepository;
-import com.golubtsov.olx.repository.InMemoryAdRepository;
-import com.golubtsov.olx.repository.InMemoryUserRepository;
+import com.golubtsov.olx.repository.TxtAdRepository;
+import com.golubtsov.olx.repository.TxtUserRepository;
 import com.golubtsov.olx.repository.UserRepository;
 import com.golubtsov.olx.service.AdService;
 import com.golubtsov.olx.service.UserService;
@@ -11,6 +11,7 @@ import com.golubtsov.olx.ui.swing.MainWindow;
 import com.golubtsov.olx.view.ConsoleView;
 
 import javax.swing.*;
+import java.nio.file.Path;
 
 /**
  * Program arguments:
@@ -32,11 +33,15 @@ public class Main {
             mode = args[0].toLowerCase();
         }
 
-        // --- Common wiring: repositories + services ---
-        UserRepository userRepository = new InMemoryUserRepository();
-        UserService userService = new UserService(userRepository);
+        // --- Repositories based on text files ---
+        Path usersFile = Path.of("data", "users.txt");
+        Path adsFile = Path.of("data", "ads.txt");
 
-        AdRepository adRepository = new InMemoryAdRepository();
+        UserRepository userRepository = new TxtUserRepository(usersFile);
+        AdRepository adRepository = new TxtAdRepository(adsFile, userRepository);
+
+        // --- Services ---
+        UserService userService = new UserService(userRepository);
         AdService adService = new AdService(adRepository);
 
         switch (mode) {

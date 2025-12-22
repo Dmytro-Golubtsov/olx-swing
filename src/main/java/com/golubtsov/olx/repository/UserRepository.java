@@ -32,4 +32,9 @@ public interface UserRepository {
      * Returns all users (for debugging/testing).
      */
     List<User> findAll();
+
+    /**
+     * Deletes a user with the given id if it exists.
+     */
+    void deleteById(Long id);   // <-- добавили
 }

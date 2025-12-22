@@ -1,0 +1,4 @@
+1|Audi A5 2019|full packed, comfort car|25000|AUTO|ACTIVE|1|2025-12-22T02:13:29.897704900
+3|cat|well-mannered cat loking for new home|0|OTHER|ACTIVE|1|2025-12-22T02:15:57.947484600
+2|Laptop apple macbook air m3|light and fast laptop, 15 inc screen|600|ELECTRONICS|DELETED|1|2025-12-22T02:14:35.211181500
+4|Ad to delete|test|100|OTHER|ACTIVE|1|2025-12-22T02:17:50.400722400

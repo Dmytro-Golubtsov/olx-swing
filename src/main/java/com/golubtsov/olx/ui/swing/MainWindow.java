@@ -1,6 +1,7 @@
 package com.golubtsov.olx.ui.swing;
 
 import com.golubtsov.olx.model.Ad;
+import com.golubtsov.olx.model.AdStatus;
 import com.golubtsov.olx.model.Category;
 import com.golubtsov.olx.model.User;
 import com.golubtsov.olx.service.AdService;
@@ -8,28 +9,38 @@ import com.golubtsov.olx.service.UserService;
 import lombok.Getter;
 
 import javax.swing.*;
+import javax.swing.table.AbstractTableModel;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.FocusTraversalPolicy;
 import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Main Swing UI window for the OLX-like application.
- * <p>
- * The UI layout is defined in MainWindow.form (IntelliJ GUI Designer).
- * This class wires the generated components to the application services
- * and implements all event handlers.
+ *
+ * UI structure:
+ *  - JTable tblAds                 : shows ID, title, price, category
+ *  - JTextArea taAds               : shows details of selected ad
+ *  - Buttons                       : register/login/logout, list/search ads, edit/delete/profile
  */
 public class MainWindow {
 
-    // These fields are generated and wired by IntelliJ GUI Designer from MainWindow.form
     @Getter
     private JPanel rootPanel;
     private JLabel lblStatus;
+
+    /**
+     * Text area used as "details view" for the currently selected ad.
+     */
     private JTextArea taAds;
+
+    // top / side buttons
     private JButton btnRegister;
     private JButton btnLogin;
     private JButton btnLogout;
@@ -38,51 +49,65 @@ public class MainWindow {
     private JButton btnNewAd;
     private JButton btnSearch;
 
-    // Newly added buttons for extended functionality
+    // buttons for editing user/ad
     private JButton btnEditProfile;
     private JButton btnEditAd;
     private JButton btnDeleteAd;
+
+    /**
+     * Table with advertisements (complex control: table + scroll).
+     */
+    private JTable tblAds;
 
     // Application services and state
     private final UserService userService;
     private final AdService adService;
     private User currentUser;
 
-    /**
-     * Creates a new MainWindow and attaches it to the provided services.
-     * <p>
-     * The UI components are created automatically by IntelliJ
-     * (via $$$setupUI$$$), then {@link #initBusinessLogic()} configures
-     * event handlers and initial state.
-     */
-    public MainWindow(UserService userService, AdService adService) {
-        this.userService = userService;
-        this.adService = adService;
+    // Model for JTable
+    private final AdTableModel adsTableModel = new AdTableModel();
 
-        // IntelliJ already calls $$$setupUI$$$ behind the scenes,
-        // so we only need to add our listeners and initial behaviour here.
+    // ==================== constructor ====================
+
+    public MainWindow(UserService userService, AdService adService) {
+        this.userService = Objects.requireNonNull(userService);
+        this.adService = Objects.requireNonNull(adService);
+
         initBusinessLogic();
     }
 
+    // ==================== init ====================
+
     /**
-     * Additional initialization executed after the UI has been created:
-     * - sets up status text
-     * - configures text area behaviour
+     * Performs additional initialization after UI is created:
+     * - configures table and details area
+     * - sets up accessibility and focus traversal
      * - registers button listeners
-     * - loads ads on startup
+     * - loads initial list of ads
      */
     private void initBusinessLogic() {
-        // Initial status text
         updateStatusLabel();
 
-        // The ads text area is read-only
+        // details text area is read-only
         taAds.setEditable(false);
 
-        // Accessibility: tooltips, accessible descriptions, mnemonics, Tab order
+        // configure JTable with ads
+        tblAds.setModel(adsTableModel);
+        tblAds.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tblAds.setAutoCreateRowSorter(true); // enable sorting by column
+
+        // when selection changes in table, show details of selected ad
+        tblAds.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                Ad selected = getSelectedAd();
+                showAdDetails(selected);
+            }
+        });
+
         configureAccessibility();
         configureFocusTraversal();
 
-        // Register button listeners
+        // register button listeners
         btnRegister.addActionListener(e -> handleRegister());
         btnLogin.addActionListener(e -> handleLogin());
         btnLogout.addActionListener(e -> handleLogout());
@@ -91,126 +116,132 @@ public class MainWindow {
         btnNewAd.addActionListener(e -> handleCreateAd());
         btnSearch.addActionListener(e -> handleSearchAds());
 
-        // New buttons handlers
         btnEditProfile.addActionListener(e -> handleEditProfile());
         btnEditAd.addActionListener(e -> handleEditAd());
         btnDeleteAd.addActionListener(e -> handleDeleteAd());
 
-        // Show all ads when the window is first opened
+        // initial load
         handleListAllAds();
     }
 
-    // ==================== Accessibility helpers ====================
+    // ==================== accessibility / focus ====================
 
     /**
-     * Configures tooltips, accessible names/descriptions and keyboard mnemonics
-     * for all interactive components in the main window.
+     * Configures tooltips, accessible names/descriptions and mnemonics
+     * for all interactive components.
      */
     private void configureAccessibility() {
-        // Text area with ads
-        taAds.setToolTipText("List of advertisements");
-        taAds.getAccessibleContext().setAccessibleName("Advertisements list");
-        taAds.getAccessibleContext().setAccessibleDescription(
-                "Read-only list of advertisements displayed in the application"
+        // table with ads
+        tblAds.setToolTipText("Table of advertisements (ID, title, price, category)");
+        tblAds.getAccessibleContext().setAccessibleName("Advertisements table");
+        tblAds.getAccessibleContext().setAccessibleDescription(
+                "Table of advertisements showing ID, title, price and category. Select a row to see details."
         );
 
-        // Register button
+        // details area
+        taAds.setToolTipText("Details of selected advertisement");
+        taAds.getAccessibleContext().setAccessibleName("Advertisement details");
+        taAds.getAccessibleContext().setAccessibleDescription(
+                "Read-only details of the currently selected advertisement."
+        );
+
+        // register
         btnRegister.setToolTipText("Register a new user");
         btnRegister.getAccessibleContext().setAccessibleName("Register");
         btnRegister.getAccessibleContext().setAccessibleDescription(
-                "Opens a dialog to register a new user"
+                "Opens a dialog to register a new user."
         );
         btnRegister.setMnemonic(KeyEvent.VK_R); // Alt+R
 
-        // Login button
+        // login
         btnLogin.setToolTipText("Log in with an existing account");
         btnLogin.getAccessibleContext().setAccessibleName("Login");
         btnLogin.getAccessibleContext().setAccessibleDescription(
-                "Opens a dialog to log in with email and password"
+                "Opens a dialog to log in with email and password."
         );
         btnLogin.setMnemonic(KeyEvent.VK_L); // Alt+L
 
-        // Logout button
+        // logout
         btnLogout.setToolTipText("Log out current user");
         btnLogout.getAccessibleContext().setAccessibleName("Logout");
         btnLogout.getAccessibleContext().setAccessibleDescription(
-                "Logs out the currently logged-in user"
+                "Logs out the currently logged-in user."
         );
         btnLogout.setMnemonic(KeyEvent.VK_O); // Alt+O
 
-        // Edit profile button
-        btnEditProfile.setToolTipText("Edit current user profile data");
-        btnEditProfile.getAccessibleContext().setAccessibleName("Edit profile");
-        btnEditProfile.getAccessibleContext().setAccessibleDescription(
-                "Opens a dialog to edit current user's name, email and phone"
-        );
-        btnEditProfile.setMnemonic(KeyEvent.VK_P); // Alt+P
-
-        // All ads button
+        // all ads
         btnAllAds.setToolTipText("Show all active ads");
         btnAllAds.getAccessibleContext().setAccessibleName("All ads");
         btnAllAds.getAccessibleContext().setAccessibleDescription(
-                "Loads and displays all active advertisements"
+                "Loads and displays all active advertisements in the table."
         );
         btnAllAds.setMnemonic(KeyEvent.VK_A); // Alt+A
 
-        // My ads button
-        btnMyAds.setToolTipText("Show ads created by the current user");
+        // my ads
+        btnMyAds.setToolTipText("Show ads created by current user");
         btnMyAds.getAccessibleContext().setAccessibleName("My ads");
         btnMyAds.getAccessibleContext().setAccessibleDescription(
-                "Loads and displays advertisements created by the currently logged-in user"
+                "Loads and displays advertisements created by the currently logged-in user."
         );
         btnMyAds.setMnemonic(KeyEvent.VK_M); // Alt+M
 
-        // New ad button
+        // new ad
         btnNewAd.setToolTipText("Create a new advertisement");
         btnNewAd.getAccessibleContext().setAccessibleName("New ad");
         btnNewAd.getAccessibleContext().setAccessibleDescription(
-                "Opens a dialog to create a new advertisement"
+                "Opens a dialog to create a new advertisement."
         );
         btnNewAd.setMnemonic(KeyEvent.VK_N); // Alt+N
 
-        // Edit ad button
-        btnEditAd.setToolTipText("Edit an existing advertisement");
+        // search
+        btnSearch.setToolTipText("Search advertisements");
+        btnSearch.getAccessibleContext().setAccessibleName("Search");
+        btnSearch.getAccessibleContext().setAccessibleDescription(
+                "Opens a dialog to search advertisements by text query."
+        );
+        btnSearch.setMnemonic(KeyEvent.VK_S); // Alt+S
+
+        // edit profile
+        btnEditProfile.setToolTipText("Edit profile data of current user");
+        btnEditProfile.getAccessibleContext().setAccessibleName("Edit profile");
+        btnEditProfile.getAccessibleContext().setAccessibleDescription(
+                "Opens a dialog to edit name, email and phone of the current user."
+        );
+        btnEditProfile.setMnemonic(KeyEvent.VK_P); // Alt+P
+
+        // edit ad
+        btnEditAd.setToolTipText("Edit selected advertisement");
         btnEditAd.getAccessibleContext().setAccessibleName("Edit ad");
         btnEditAd.getAccessibleContext().setAccessibleDescription(
-                "Opens a dialog to edit an existing advertisement owned by the current user"
+                "Opens a dialog to edit the selected advertisement."
         );
         btnEditAd.setMnemonic(KeyEvent.VK_E); // Alt+E
 
-        // Delete ad button
-        btnDeleteAd.setToolTipText("Delete an advertisement");
+        // delete ad
+        btnDeleteAd.setToolTipText("Delete selected advertisement");
         btnDeleteAd.getAccessibleContext().setAccessibleName("Delete ad");
         btnDeleteAd.getAccessibleContext().setAccessibleDescription(
-                "Deletes an existing advertisement owned by the current user"
+                "Deletes the selected advertisement after confirmation."
         );
         btnDeleteAd.setMnemonic(KeyEvent.VK_D); // Alt+D
-
-        // Search button
-        btnSearch.setToolTipText("Search ads by text");
-        btnSearch.getAccessibleContext().setAccessibleName("Search");
-        btnSearch.getAccessibleContext().setAccessibleDescription(
-                "Opens a dialog to search advertisements by text query"
-        );
-        btnSearch.setMnemonic(KeyEvent.VK_S); // Alt+S
     }
 
     /**
-     * Configures logical Tab order between interactive controls.
-     * The order here defines how focus moves with Tab and Shift+Tab.
+     * Sets logical Tab order across interactive controls.
      */
     private void configureFocusTraversal() {
         List<Component> order = List.of(
                 btnRegister,
                 btnLogin,
                 btnLogout,
-                btnEditProfile,
                 btnAllAds,
                 btnMyAds,
                 btnNewAd,
+                btnSearch,
+                btnEditProfile,
                 btnEditAd,
                 btnDeleteAd,
-                btnSearch,
+                tblAds,
                 taAds
         );
 
@@ -220,7 +251,7 @@ public class MainWindow {
     }
 
     /**
-     * Custom FocusTraversalPolicy to enforce logical Tab order.
+     * Custom focus traversal policy for Tab / Shift+Tab order.
      */
     private static class MainWindowFocusTraversalPolicy extends FocusTraversalPolicy {
         private final List<Component> order;
@@ -245,7 +276,7 @@ public class MainWindow {
             if (idx == -1) {
                 return getFirstComponent(aContainer);
             }
-            idx = idx - 1;
+            idx--;
             if (idx < 0) {
                 idx = order.size() - 1;
             }
@@ -268,11 +299,10 @@ public class MainWindow {
         }
     }
 
-    // ==================== Action handlers: user ====================
+    // ==================== auth handlers ====================
 
     /**
-     * Handles user registration flow in a dialog:
-     * collects basic data and password, validates, and calls UserService.
+     * Handles user registration dialog.
      */
     private void handleRegister() {
         JTextField nameField = new JTextField();
@@ -280,29 +310,6 @@ public class MainWindow {
         JTextField phoneField = new JTextField();
         JPasswordField passwordField = new JPasswordField();
         JPasswordField confirmPasswordField = new JPasswordField();
-
-        // Accessibility for registration dialog
-        nameField.setToolTipText("Enter your full name");
-        nameField.getAccessibleContext().setAccessibleName("Name field");
-        nameField.getAccessibleContext().setAccessibleDescription("Field for entering user name");
-
-        emailField.setToolTipText("Enter your email address");
-        emailField.getAccessibleContext().setAccessibleName("Email field");
-        emailField.getAccessibleContext().setAccessibleDescription("Field for entering user email");
-
-        phoneField.setToolTipText("Enter your phone number");
-        phoneField.getAccessibleContext().setAccessibleName("Phone field");
-        phoneField.getAccessibleContext().setAccessibleDescription("Field for entering user phone");
-
-        passwordField.setToolTipText("Enter your password");
-        passwordField.getAccessibleContext().setAccessibleName("Password field");
-        passwordField.getAccessibleContext().setAccessibleDescription("Field for entering password");
-
-        confirmPasswordField.setToolTipText("Repeat your password");
-        confirmPasswordField.getAccessibleContext().setAccessibleName("Confirm password field");
-        confirmPasswordField.getAccessibleContext().setAccessibleDescription(
-                "Field for confirming password"
-        );
 
         Object[] message = {
                 "Name:", nameField,
@@ -319,7 +326,6 @@ public class MainWindow {
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE
         );
-
         if (option != JOptionPane.OK_OPTION) {
             return;
         }
@@ -331,59 +337,34 @@ public class MainWindow {
         String confirmPassword = new String(confirmPasswordField.getPassword());
 
         if (password.isBlank()) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Password cannot be empty.",
-                    "Registration error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            JOptionPane.showMessageDialog(rootPanel, "Password cannot be empty.",
+                    "Registration error", JOptionPane.ERROR_MESSAGE);
             return;
         }
-
         if (!password.equals(confirmPassword)) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Passwords do not match.",
-                    "Registration error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            JOptionPane.showMessageDialog(rootPanel, "Passwords do not match.",
+                    "Registration error", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
         try {
             User user = userService.register(name, email, phone, password);
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "User registered. ID: " + user.id(),
-                    "Success",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
+                    "Success", JOptionPane.INFORMATION_MESSAGE);
         } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Registration error: " + e.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     /**
-     * Handles login: shows a dialog to collect email and password
-     * and delegates authentication to UserService.
+     * Handles login dialog and user authentication.
      */
     private void handleLogin() {
         JTextField emailField = new JTextField();
         JPasswordField passwordField = new JPasswordField();
-
-        // Accessibility for login dialog
-        emailField.setToolTipText("Enter your email address");
-        emailField.getAccessibleContext().setAccessibleName("Email field");
-        emailField.getAccessibleContext().setAccessibleDescription("Field for entering user email");
-
-        passwordField.setToolTipText("Enter your password");
-        passwordField.getAccessibleContext().setAccessibleName("Password field");
-        passwordField.getAccessibleContext().setAccessibleDescription("Field for entering password");
 
         Object[] message = {
                 "Email:", emailField,
@@ -397,7 +378,6 @@ public class MainWindow {
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE
         );
-
         if (option != JOptionPane.OK_OPTION) {
             return;
         }
@@ -406,12 +386,9 @@ public class MainWindow {
         String password = new String(passwordField.getPassword());
 
         if (email.isBlank() || password.isBlank()) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Email and password cannot be empty.",
-                    "Login error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Login error", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
@@ -419,62 +396,46 @@ public class MainWindow {
         if (userOpt.isPresent()) {
             currentUser = userOpt.get();
             updateStatusLabel();
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Logged in as: " + currentUser.name(),
-                    "Success",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
+                    "Success", JOptionPane.INFORMATION_MESSAGE);
         } else {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Invalid email or password.",
-                    "Login error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Login error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     /**
-     * Logs the current user out and updates the status label.
+     * Logs the current user out.
      */
     private void handleLogout() {
         currentUser = null;
         updateStatusLabel();
-        JOptionPane.showMessageDialog(
-                rootPanel,
+        JOptionPane.showMessageDialog(rootPanel,
                 "You have been logged out.",
-                "Information",
-                JOptionPane.INFORMATION_MESSAGE
-        );
+                "Information", JOptionPane.INFORMATION_MESSAGE);
     }
 
     /**
-     * Handles editing current user's profile data (name, email, phone).
+     * Handles editing of current user's profile data.
      */
     private void handleEditProfile() {
         if (currentUser == null) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Please log in first.",
-                    "Login required",
-                    JOptionPane.WARNING_MESSAGE
-            );
+                    "Edit profile", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        JTextField nameField = new JTextField(currentUser.name() != null ? currentUser.name() : "");
-        JTextField emailField = new JTextField(currentUser.email() != null ? currentUser.email() : "");
-        JTextField phoneField = new JTextField(currentUser.phone() != null ? currentUser.phone() : "");
-
-        nameField.setToolTipText("Enter your full name");
-        emailField.setToolTipText("Enter your email address");
-        phoneField.setToolTipText("Enter your phone number");
+        JTextField nameField = new JTextField(currentUser.name());
+        JTextField emailField = new JTextField(currentUser.email());
+        JTextField phoneField = new JTextField(currentUser.phone());
 
         Object[] message = {
-                "Name (leave empty to keep current):", nameField,
-                "Email (leave empty to keep current):", emailField,
-                "Phone (leave empty to keep current):", phoneField
+                "Name:", nameField,
+                "Email:", emailField,
+                "Phone:", phoneField
         };
 
         int option = JOptionPane.showConfirmDialog(
@@ -484,7 +445,6 @@ public class MainWindow {
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE
         );
-
         if (option != JOptionPane.OK_OPTION) {
             return;
         }
@@ -493,70 +453,53 @@ public class MainWindow {
         String newEmail = emailField.getText().trim();
         String newPhone = phoneField.getText().trim();
 
-        String nameParam = newName.isEmpty() ? null : newName;
-        String emailParam = newEmail.isEmpty() ? null : newEmail;
-        String phoneParam = newPhone.isEmpty() ? null : newPhone;
-
         try {
-            User updated = userService.updateUserData(currentUser.id(), nameParam, emailParam, phoneParam);
+            // adjust to your actual UserService API if needed
+            User updated = userService.updateUserData(currentUser.id(), newName, newEmail, newPhone);
             currentUser = updated;
             updateStatusLabel();
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Profile updated.",
-                    "Success",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
+                    "Edit profile", JOptionPane.INFORMATION_MESSAGE);
         } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Error while updating profile: " + e.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Profile update error: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    // ==================== Action handlers: ads ====================
+    // ==================== ads handlers ====================
 
     /**
-     * Loads and displays all active ads in the text area.
+     * Loads and displays all active ads in the table.
      */
     private void handleListAllAds() {
         List<Ad> ads = adService.listActiveAds();
-        taAds.setText(formatAds(ads, "All active ads"));
+        loadAdsIntoTable(ads, "All active ads");
     }
 
     /**
-     * Loads and displays ads created by the currently logged-in user.
+     * Loads and displays ads created by the current user.
      */
     private void handleListMyAds() {
         if (currentUser == null) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Please log in first.",
-                    "Login required",
-                    JOptionPane.WARNING_MESSAGE
-            );
+                    "My ads", JOptionPane.WARNING_MESSAGE);
             return;
         }
-
         List<Ad> ads = adService.listAdsByOwner(currentUser);
-        taAds.setText(formatAds(ads, "My ads"));
+        loadAdsIntoTable(ads, "My ads");
     }
 
     /**
-     * Handles creation of a new ad: shows a dialog, validates input,
-     * and delegates to AdService.
+     * Handles creation of a new advertisement.
      */
     private void handleCreateAd() {
         if (currentUser == null) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "You must be logged in to create an ad.",
-                    "Login required",
-                    JOptionPane.WARNING_MESSAGE
-            );
+                    "New ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
@@ -565,25 +508,6 @@ public class MainWindow {
         JScrollPane descScroll = new JScrollPane(descArea);
         JTextField priceField = new JTextField();
         JComboBox<Category> categoryComboBox = new JComboBox<>(Category.values());
-
-        // Accessibility for "new ad" dialog
-        titleField.setToolTipText("Enter ad title");
-        titleField.getAccessibleContext().setAccessibleName("Title field");
-        titleField.getAccessibleContext().setAccessibleDescription("Field for entering advertisement title");
-
-        descArea.setToolTipText("Enter ad description");
-        descArea.getAccessibleContext().setAccessibleName("Description field");
-        descArea.getAccessibleContext().setAccessibleDescription("Text area for entering advertisement description");
-
-        priceField.setToolTipText("Enter price of the item");
-        priceField.getAccessibleContext().setAccessibleName("Price field");
-        priceField.getAccessibleContext().setAccessibleDescription("Field for entering advertisement price");
-
-        categoryComboBox.setToolTipText("Select category");
-        categoryComboBox.getAccessibleContext().setAccessibleName("Category selection");
-        categoryComboBox.getAccessibleContext().setAccessibleDescription(
-                "Combo box for selecting advertisement category"
-        );
 
         Object[] message = {
                 "Title:", titleField,
@@ -599,7 +523,6 @@ public class MainWindow {
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE
         );
-
         if (option != JOptionPane.OK_OPTION) {
             return;
         }
@@ -612,106 +535,77 @@ public class MainWindow {
         try {
             price = new BigDecimal(priceStr.replace(',', '.'));
         } catch (NumberFormatException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Invalid price.",
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
         Category category = (Category) categoryComboBox.getSelectedItem();
 
         try {
-            Ad ad = adService.createAd(currentUser, title, description, price, category);
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Ad created. ID: " + ad.id(),
-                    "Success",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
+            adService.createAd(currentUser, title, description, price, category);
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Ad created.",
+                    "New ad", JOptionPane.INFORMATION_MESSAGE);
             handleListAllAds();
         } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Error while creating ad: " + e.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     /**
-     * Handles editing an existing ad.
+     * Handles search of ads by text query.
+     */
+    private void handleSearchAds() {
+        String query = JOptionPane.showInputDialog(rootPanel, "Enter search text:");
+        if (query == null) {
+            return;
+        }
+        List<Ad> ads = adService.searchActiveAds(query.trim());
+        loadAdsIntoTable(ads, "Search results for: \"" + query + "\"");
+    }
+
+    /**
+     * Handles editing of selected advertisement.
      */
     private void handleEditAd() {
         if (currentUser == null) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Please log in first.",
-                    "Login required",
-                    JOptionPane.WARNING_MESSAGE
-            );
+                    "Edit ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        String idStr = JOptionPane.showInputDialog(rootPanel, "Enter ad ID to edit:");
-        if (idStr == null) {
+        Ad selected = getSelectedAd();
+        if (selected == null) {
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Select an ad first.",
+                    "Edit ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        long adId;
-        try {
-            adId = Long.parseLong(idStr.trim());
-        } catch (NumberFormatException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Invalid ad ID.",
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
-            return;
-        }
-
-        Optional<Ad> adOpt = adService.findById(adId);
-        if (adOpt.isEmpty()) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Ad not found.",
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
-            return;
-        }
-
-        Ad currentAd = adOpt.get();
-        if (currentAd.owner() == null || currentAd.owner().id() == null
-                || currentUser.id() == null
-                || !currentAd.owner().id().equals(currentUser.id())) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+        if (selected.owner() == null || !Objects.equals(selected.owner().id(), currentUser.id())) {
+            JOptionPane.showMessageDialog(rootPanel,
                     "You can edit only your own ads.",
-                    "Permission denied",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Edit ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        JTextField titleField = new JTextField(currentAd.title() != null ? currentAd.title() : "");
-        JTextArea descArea = new JTextArea(currentAd.description() != null ? currentAd.description() : "", 5, 20);
+        JTextField titleField = new JTextField(selected.title());
+        JTextArea descArea = new JTextArea(selected.description(), 5, 20);
         JScrollPane descScroll = new JScrollPane(descArea);
-        JTextField priceField = new JTextField(currentAd.price() != null ? currentAd.price().toString() : "");
+        JTextField priceField = new JTextField(selected.price().toString());
         JComboBox<Category> categoryComboBox = new JComboBox<>(Category.values());
-        if (currentAd.category() != null) {
-            categoryComboBox.setSelectedItem(currentAd.category());
-        }
+        categoryComboBox.setSelectedItem(selected.category());
 
         Object[] message = {
-                "Title (leave empty to keep current):", titleField,
-                "Description (leave empty to keep current):", descScroll,
-                "Price (leave empty to keep current):", priceField,
-                "Category (leave empty to keep current):", categoryComboBox
+                "Title:", titleField,
+                "Description:", descScroll,
+                "Price:", priceField,
+                "Category:", categoryComboBox
         };
 
         int option = JOptionPane.showConfirmDialog(
@@ -721,162 +615,103 @@ public class MainWindow {
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE
         );
-
         if (option != JOptionPane.OK_OPTION) {
             return;
         }
 
-        String newTitleText = titleField.getText().trim();
-        String newDescText = descArea.getText().trim();
-        String newPriceText = priceField.getText().trim();
+        String newTitle = titleField.getText().trim();
+        String newDescription = descArea.getText().trim();
+        String priceStr = priceField.getText().trim();
 
-        String titleParam = newTitleText.isEmpty() ? null : newTitleText;
-        String descParam = newDescText.isEmpty() ? null : newDescText;
-
-        BigDecimal priceParam = null;
-        if (!newPriceText.isEmpty()) {
-            try {
-                priceParam = new BigDecimal(newPriceText.replace(',', '.'));
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(
-                        rootPanel,
-                        "Invalid price.",
-                        "Error",
-                        JOptionPane.ERROR_MESSAGE
-                );
-                return;
-            }
+        BigDecimal newPrice;
+        try {
+            newPrice = new BigDecimal(priceStr.replace(',', '.'));
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Invalid price.",
+                    "Error", JOptionPane.ERROR_MESSAGE);
+            return;
         }
 
-        Category categoryParam = (Category) categoryComboBox.getSelectedItem();
-        // If user leaves it as default selected value and wants no change,
-        // they can simply ignore it; service will treat non-null categoryParam as new value.
-        // If you strictly want "leave empty to keep", you can add a special "NO_CHANGE" choice.
+        Category newCategory = (Category) categoryComboBox.getSelectedItem();
 
         try {
-            Ad updated = adService.updateAd(adId, currentUser, titleParam, descParam, priceParam, categoryParam);
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Ad updated. ID: " + updated.id(),
-                    "Success",
-                    JOptionPane.INFORMATION_MESSAGE
+            // adjust AdService API if needed
+            Ad updated = adService.updateAd(
+                    selected.id(),
+                    currentUser,
+                    newTitle,
+                    newDescription,
+                    newPrice,
+                    newCategory
+                    //AdStatus.ACTIVE
             );
-            handleListMyAds();
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Ad updated.",
+                    "Edit ad", JOptionPane.INFORMATION_MESSAGE);
+
+            handleListAllAds();
+            showAdDetails(updated);
         } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Error while updating ad: " + e.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Edit ad error: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     /**
-     * Handles deleting (soft-deleting) an ad.
+     * Handles deletion of selected advertisement.
      */
     private void handleDeleteAd() {
         if (currentUser == null) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+            JOptionPane.showMessageDialog(rootPanel,
                     "Please log in first.",
-                    "Login required",
-                    JOptionPane.WARNING_MESSAGE
-            );
+                    "Delete ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        String idStr = JOptionPane.showInputDialog(rootPanel, "Enter ad ID to delete:");
-        if (idStr == null) {
+        Ad selected = getSelectedAd();
+        if (selected == null) {
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Select an ad first.",
+                    "Delete ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        long adId;
-        try {
-            adId = Long.parseLong(idStr.trim());
-        } catch (NumberFormatException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Invalid ad ID.",
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
-            return;
-        }
-
-        Optional<Ad> adOpt = adService.findById(adId);
-        if (adOpt.isEmpty()) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Ad not found.",
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
-            return;
-        }
-
-        Ad currentAd = adOpt.get();
-        if (currentAd.owner() == null || currentAd.owner().id() == null
-                || currentUser.id() == null
-                || !currentAd.owner().id().equals(currentUser.id())) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
+        if (selected.owner() == null || !Objects.equals(selected.owner().id(), currentUser.id())) {
+            JOptionPane.showMessageDialog(rootPanel,
                     "You can delete only your own ads.",
-                    "Permission denied",
-                    JOptionPane.ERROR_MESSAGE
-            );
+                    "Delete ad", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
         int confirm = JOptionPane.showConfirmDialog(
                 rootPanel,
-                "Are you sure you want to delete ad ID " + adId + "?",
-                "Confirm deletion",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE
+                "Delete selected ad?",
+                "Delete ad",
+                JOptionPane.YES_NO_OPTION
         );
-
         if (confirm != JOptionPane.YES_OPTION) {
             return;
         }
 
         try {
-            Ad deleted = adService.deleteAd(adId, currentUser);
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Ad deleted (status: " + deleted.status() + ").",
-                    "Success",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
-            handleListMyAds();
+            adService.deleteAd(selected.id(), currentUser);
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Ad deleted.",
+                    "Delete ad", JOptionPane.INFORMATION_MESSAGE);
+            handleListAllAds();
         } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    rootPanel,
-                    "Error while deleting ad: " + e.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            JOptionPane.showMessageDialog(rootPanel,
+                    "Delete ad error: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    /**
-     * Handles searching for ads by text query.
-     */
-    private void handleSearchAds() {
-        String query = JOptionPane.showInputDialog(rootPanel, "Enter search text:");
-
-        if (query == null) {
-            return;
-        }
-
-        List<Ad> ads = adService.searchActiveAds(query.trim());
-        taAds.setText(formatAds(ads, "Search results for: \"" + query + "\""));
-    }
-
-    // ==================== Helper methods ====================
+    // ==================== helpers ====================
 
     /**
-     * Updates the status label based on whether a user is logged in.
+     * Updates status label based on current user.
      */
     private void updateStatusLabel() {
         if (currentUser == null) {
@@ -887,36 +722,125 @@ public class MainWindow {
     }
 
     /**
-     * Formats a list of ads into a human-readable text representation
-     * that is shown inside the JTextArea.
+     * Loads ads into JTable and updates details header text.
      */
-    private String formatAds(List<Ad> ads, String header) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("=== ").append(header).append(" ===\n\n");
+    private void loadAdsIntoTable(List<Ad> ads, String header) {
+        adsTableModel.setAds(ads);
 
         if (ads == null || ads.isEmpty()) {
-            sb.append("No ads.\n");
-            return sb.toString();
+            taAds.setText("=== " + header + " ===\n\nNo ads.");
+            return;
         }
 
-        for (Ad ad : ads) {
-            sb.append("ID: ").append(ad.id()).append("\n");
-            sb.append("Title: ").append(ad.title()).append("\n");
-            sb.append("Description: ").append(ad.description()).append("\n");
-            sb.append("Price: ").append(ad.price()).append("\n");
-            sb.append("Category: ").append(ad.category()).append("\n");
-            sb.append("Status: ").append(ad.status()).append("\n");
-            sb.append("Owner: ");
-            if (ad.owner() != null) {
-                sb.append(ad.owner().email());
+        tblAds.clearSelection();
+        taAds.setText("=== " + header + " ===\n\nSelect an ad from the table to see details.");
+    }
+
+    /**
+     * Returns currently selected Ad from the table, or null if nothing is selected.
+     */
+    private Ad getSelectedAd() {
+        int viewRow = tblAds.getSelectedRow();
+        if (viewRow < 0) {
+            return null;
+        }
+        int modelRow = tblAds.convertRowIndexToModel(viewRow);
+        return adsTableModel.getAdAt(modelRow);
+    }
+
+    /**
+     * Shows detailed information about a single ad in the details text area.
+     */
+    private void showAdDetails(Ad ad) {
+        if (ad == null) {
+            taAds.setText("No ad selected.");
+            return;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("ID: ").append(ad.id()).append("\n");
+        sb.append("Title: ").append(ad.title()).append("\n");
+        sb.append("Description: ").append(ad.description()).append("\n");
+        sb.append("Price: ").append(ad.price()).append("\n");
+        sb.append("Category: ").append(ad.category()).append("\n");
+        sb.append("Status: ").append(ad.status()).append("\n");
+        sb.append("Owner: ");
+        if (ad.owner() != null) {
+            sb.append(ad.owner().email());
+        } else {
+            sb.append("unknown");
+        }
+        sb.append("\n");
+        sb.append("Created at: ").append(ad.createdAt()).append("\n");
+
+        taAds.setText(sb.toString());
+        taAds.setCaretPosition(0);
+    }
+
+    // ==================== table model ====================
+
+    /**
+     * Table model for displaying Ad objects in JTable.
+     */
+    private static class AdTableModel extends AbstractTableModel {
+
+        private final String[] columnNames = {"ID", "Title", "Price", "Category"};
+        private final Class<?>[] columnTypes = {Long.class, String.class, BigDecimal.class, Category.class};
+
+        private List<Ad> ads = new ArrayList<>();
+
+        @Override
+        public int getRowCount() {
+            return ads.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columnNames.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return columnNames[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int columnIndex) {
+            return columnTypes[columnIndex];
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            Ad ad = ads.get(rowIndex);
+            return switch (columnIndex) {
+                case 0 -> ad.id();
+                case 1 -> ad.title();
+                case 2 -> ad.price();
+                case 3 -> ad.category();
+                default -> null;
+            };
+        }
+
+        /**
+         * Replaces current list of ads with the given list.
+         */
+        public void setAds(List<Ad> newAds) {
+            if (newAds == null) {
+                this.ads = new ArrayList<>();
             } else {
-                sb.append("unknown");
+                this.ads = new ArrayList<>(newAds);
             }
-            sb.append("\n");
-            sb.append("Created at: ").append(ad.createdAt()).append("\n");
-            sb.append("----------------------------------------\n");
+            fireTableDataChanged();
         }
 
-        return sb.toString();
+        /**
+         * Returns Ad at the given row index, or null if index is out of range.
+         */
+        public Ad getAdAt(int rowIndex) {
+            if (rowIndex < 0 || rowIndex >= ads.size()) {
+                return null;
+            }
+            return ads.get(rowIndex);
+        }
     }
 }

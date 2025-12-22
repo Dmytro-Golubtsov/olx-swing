@@ -114,6 +114,17 @@
           </component>
         </children>
       </grid>
+      <scrollpane id="9bd00">
+        <constraints border-constraint="West"/>
+        <properties/>
+        <border type="none"/>
+        <children>
+          <component id="4521c" class="javax.swing.JTable" binding="tblAds">
+            <constraints/>
+            <properties/>
+          </component>
+        </children>
+      </scrollpane>
     </children>
   </grid>
 </form>
